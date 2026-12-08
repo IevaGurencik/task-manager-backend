@@ -27,10 +27,11 @@ flowchart LR
 
 - Create, view and delete tasks
 - Attach multiple files to a task, download and delete them
-- Storage selected by Spring profile:
+- File storage selected by Spring profile behind a common `StorageService` interface:
   - **default** — files stored on the local file system (`upload-dir/`)
-  - **prod** — files stored in S3, downloads served through presigned URLs
-- Login with credentials provided via environment variables
+  - **prod** — files stored in S3 and streamed to the client through the API
+- File metadata stored in PostgreSQL, deleting a task removes its files
+- Session-based login with credentials provided via environment variables
 - Database schema managed with Flyway migrations
 - Global exception handling
 
@@ -38,17 +39,16 @@ flowchart LR
 
 | Method | Endpoint | Description |
 |---|---|---|
-| POST | `/login` | Log in (Basic credentials) |
-| GET | `/api/todos` | List tasks |
+| POST | `/login` | Log in (Basic credentials, starts a session) |
+| GET | `/api/todos` | List tasks with their attachments |
 | GET | `/api/todos/{id}` | Get a task |
 | POST | `/api/todos` | Create a task |
 | DELETE | `/api/todos/{id}` | Delete a task and its files |
-| GET | `/api/files` | List uploaded files |
 | POST | `/api/files` | Upload files to a task (multipart: `files`, `todoId`) |
-| GET | `/api/files/id/{id}` | Download a file |
-| DELETE | `/api/files/id/{id}` | Delete a file |
+| GET | `/api/files/{id}` | Download a file |
+| DELETE | `/api/files/{id}` | Delete a file |
 
-All endpoints except `/login` require authentication.
+All endpoints except `/login` require an authenticated session.
 
 ## Running locally
 
@@ -58,7 +58,8 @@ All endpoints except `/login` require authentication.
    ```bash
    createdb todos
    ```
-2. Set environment variables:
+   Database connection settings are in `src/main/resources/application.properties`.
+2. Set the app login:
    ```bash
    export ADMIN_USERNAME=<login for the app>
    export ADMIN_PASSWORD=<password for the app>
@@ -71,7 +72,7 @@ All endpoints except `/login` require authentication.
 
 ## Production (AWS)
 
-Run with the `prod` profile:
+The application runs on EC2 with the `prod` profile:
 
 ```bash
 export SPRING_PROFILES_ACTIVE=prod
@@ -84,7 +85,7 @@ export SPRING_PROFILES_ACTIVE=prod
 | `PROD_AWS_ACCESS_KEY`, `PROD_AWS_SECRET_KEY` | Credentials for S3 access |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | App login |
 
-Application logs are written to `/var/log/spring-backend/application-prod.log` and collected in CloudWatch.
+Application logs are written to `/var/log/spring-backend/application-prod.log` and shipped to CloudWatch Logs by the CloudWatch agent on the instance.
 
 ## Tests
 
@@ -92,4 +93,17 @@ Application logs are written to `/var/log/spring-backend/application-prod.log` a
 ./mvnw test
 ```
 
-Covers the task and file services (Mockito) and controllers (MockMvc).
+Unit tests for the task and file services (Mockito) and controller tests (MockMvc).
+
+## Project structure
+
+```
+src/main/java/com/example/SpringBackend
+├── config/      # Security, CORS, S3 client, storage properties
+├── controller/  # Auth, tasks, files
+├── exception/   # Global exception handler, storage exceptions
+├── model/       # JPA entities: task, file metadata
+├── repository/  # Spring Data repositories
+└── service/     # Task logic, StorageService with local and S3 implementations
+src/main/resources/db/migration  # Flyway migrations
+```
